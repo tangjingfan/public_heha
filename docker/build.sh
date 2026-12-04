@@ -1,6 +1,6 @@
 #!/bin/bash
-# 构建 ROS 2 Humble + Gazebo Classic 镜像
-# 用法: ./build.sh [docker build 的额外参数，如 --no-cache]
+# Build the ROS 2 Humble + Gazebo Classic image
+# Usage: ./build.sh [extra docker build arguments, e.g. --no-cache]
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -11,4 +11,4 @@ docker build \
     --build-arg USER_GID="$(id -g)" \
     -t "$IMAGE" "$@" .
 
-echo "构建完成: $IMAGE"
+echo "Build complete: $IMAGE"

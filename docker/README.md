@@ -1,29 +1,29 @@
-# ROS 2 Humble + Gazebo Classic 11 镜像
+# ROS 2 Humble + Gazebo Classic 11 Image
 
-本目录只负责构建镜像，需要 Docker。
+This directory only builds the image. Docker is required.
 
 ```bash
-./build.sh              # 生成 humble-gazebo-classic:latest（约 5.5 GB）
-./build.sh --no-cache   # 参数会传给 docker build
+./build.sh              # creates humble-gazebo-classic:latest (about 5.5 GB)
+./build.sh --no-cache   # arguments are passed on to docker build
 ```
 
-## 文件
+## Files
 
-| 文件 | 作用 |
+| File | Purpose |
 |---|---|
-| `build.sh` | 构建脚本，传入当前用户的 UID/GID |
-| `Dockerfile` | 镜像定义，包含容器入口和环境加载脚本 |
+| `build.sh` | Build script; passes in the current user's UID/GID |
+| `Dockerfile` | Image definition, including the entrypoint and environment scripts |
 
-## 构建过程
+## Build process
 
-1. 以 `osrf/ros:humble-desktop`（Ubuntu 22.04）为基础
-2. 用 apt 安装 `gazebo`（11.10.2）、`gazebo_ros_pkgs`、`gazebo_ros2_control`、`ros2_control` 和开发工具
-3. 创建与宿主机 UID/GID 相同的用户 `ros`，挂载的源码不会变成 root 属主
-4. 设置入口和 `.bashrc`，进入容器即可直接使用 ROS 2 和 Gazebo
+1. Start from `osrf/ros:humble-desktop` (Ubuntu 22.04)
+2. Install `gazebo` (11.10.2), `gazebo_ros_pkgs`, `gazebo_ros2_control`, `ros2_control` and development tools with apt
+3. Create a `ros` user with the same UID/GID as the host user, so mounted sources do not become root-owned
+4. Set up the entrypoint and `.bashrc`, so ROS 2 and Gazebo are ready to use inside the container
 
-## 运行示例
+## Run example
 
-在仓库根目录执行（没有 NVIDIA 显卡时去掉 `--gpus` 和后面两个 `-e` 参数所在的行）：
+Run from the repository root. Without an NVIDIA GPU, remove the `--gpus` line and the line with the two `-e` options below it.
 
 ```bash
 xhost +si:localuser:$(id -un)
