@@ -1,0 +1,25 @@
+# Start pose of each robot in each environment, in metres and radians
+
+# z: rough height of the body, selects the floor; the simulation keeps the body 0.3 above the ground
+dog:
+  campus: {x: 0.0, y: 0.0, z: 0.3}
+  forest: {x: 0.0, y: 0.0, z: 0.3}
+  garage: {x: 0.0, y: 0.0, z: 0.3}
+  indoor: {x: 0.0, y: 0.0, z: 0.3}
+  tunnel: {x: 0.0, y: 0.0, z: 0.3}
+
+# z: height of the ground below the car
+car:
+  campus: {x: 0.0, y: 0.0, z: 0.0, yaw: 0.0}
+  forest: {x: 0.0, y: 0.0, z: 0.0, yaw: 0.0}
+  garage: {x: 0.0, y: 0.0, z: 0.0, yaw: 0.0}
+  indoor: {x: 0.0, y: 0.0, z: 0.0, yaw: 0.0}
+  tunnel: {x: 0.0, y: 0.0, z: 0.0, yaw: 0.0}
+
+# z: height of the drone
+drone:
+  campus: {x: 0.0, y: 0.0, z: 1.0, yaw: 0.0}
+  forest: {x: 0.0, y: 0.0, z: 1.0, yaw: 0.0}
+  garage: {x: 0.0, y: 0.0, z: 1.0, yaw: 0.0}
+  indoor: {x: 0.0, y: 0.0, z: 1.0, yaw: 0.0}
+  tunnel: {x: 0.0, y: 0.0, z: 1.0, yaw: 0.0}

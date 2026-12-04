@@ -1,0 +1,12 @@
+[submodule "src/navigation_stack/quadruped_stack"]
+	path = src/navigation_stack/quadruped_stack
+	url = https://github.com/tangjingfan/quadruped_stack.git
+	branch = ros2-community
+[submodule "src/navigation_stack/ground_stack"]
+	path = src/navigation_stack/ground_stack
+	url = https://github.com/tangjingfan/ground_stack.git
+	branch = humble
+[submodule "src/navigation_stack/aerial_stack"]
+	path = src/navigation_stack/aerial_stack
+	url = https://github.com/tangjingfan/aerial_stack.git
+	branch = ros2_version

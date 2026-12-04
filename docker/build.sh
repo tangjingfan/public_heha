@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-IMAGE="${IMAGE:-humble-gazebo-classic:latest}"
+IMAGE="${IMAGE:-heha_humble:latest}"
 
 docker build \
     --build-arg USER_UID="$(id -u)" \

@@ -1,0 +1,14 @@
+cmake_minimum_required(VERSION 3.8)
+project(heha_environments)
+
+find_package(ament_cmake REQUIRED)
+
+# Link instead of copying: the meshes are large, and can then be downloaded after the build
+install(CODE "
+  file(MAKE_DIRECTORY \"${CMAKE_CURRENT_SOURCE_DIR}/meshes\")
+  file(MAKE_DIRECTORY \"${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME}\")
+  file(CREATE_LINK \"${CMAKE_CURRENT_SOURCE_DIR}/meshes\"
+    \"${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME}/meshes\" SYMBOLIC)
+")
+
+ament_package()

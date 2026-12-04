@@ -12,6 +12,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-humble-ros2-control \
         ros-humble-ros2-controllers \
         ros-humble-teleop-twist-keyboard \
+        # SCAN-Planner dependencies (Gazebo Fortress is used by its Go2 model)
+        libarmadillo-dev \
+        libglm-dev \
+        ros-humble-gz-ros2-control \
+        ros-humble-ros-gz-bridge \
+        ros-humble-ros-gz-interfaces \
+        ros-humble-ros-gz-sim \
+        # ground_stack dependencies (curl and unzip fetch its environments)
+        curl \
+        ros-humble-joy \
+        ros-humble-pcl-ros \
+        unzip \
         # Development and graphics debugging tools
         bash-completion \
         build-essential \

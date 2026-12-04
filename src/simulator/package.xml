@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>heha_simulator</name>
+  <version>0.1.0</version>
+  <description>Top-level simulation launch for every robot</description>
+  <maintainer email="tangjingfan@users.noreply.github.com">tangjingfan</maintainer>
+  <license>TODO: License declaration</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>ego_planner</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>heha_environments</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>local_sensing_node</exec_depend>
+  <exec_depend>map_generator</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>scan_planner</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>vehicle_simulator</exec_depend>
+  <exec_depend>waypoint_rviz_plugin</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
