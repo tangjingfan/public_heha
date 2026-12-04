@@ -1,8 +1,11 @@
 """Top-level launch: run the navigation stack of one robot in a shared environment, with RViz.
 
-ros2 launch heha_simulator simulator.launch.py robot:=dog environment:=garage
-ros2 launch heha_simulator simulator.launch.py robot:=car environment:=garage
-ros2 launch heha_simulator simulator.launch.py robot:=drone environment:=garage
+ros2 launch heha_simulator simulator.launch.py robot:=dog
+ros2 launch heha_simulator simulator.launch.py robot:=car
+ros2 launch heha_simulator simulator.launch.py robot:=drone
+
+The building has three floors: the car stays on the first, the drone on the second, and the dog
+takes the stairs.
 
 Every stack has the same interface:
   in:  /state_estimation (nav_msgs/Odometry), /registered_scan (PointCloud2, map frame),
@@ -64,7 +67,9 @@ def car(environments, environment, start, rviz):
     return [
         SetEnvironmentVariable("GAZEBO_MODEL_PATH", model_path),
         SetEnvironmentVariable("ENVIRONMENTS_DIR", environments),
-        include("vehicle_simulator", f"system_{environment}.launch",
+        # the launch file for indoor environments, with our own world
+        include("vehicle_simulator", "system_indoor.launch", world_name=environment,
+                world=os.path.join(environments, environment, f"{environment}.world"),
                 vehicleX=start["x"], vehicleY=start["y"],
                 terrainZ=start["z"], vehicleYaw=start["yaw"]),
     ]
@@ -74,7 +79,8 @@ def drone(environments, environment, start, rviz):
     """aerial_stack (EGO-Planner), with the lidar simulation of the quadruped stack."""
     cloud = point_cloud(environments, environment)
     actions = [
-        include("ego_planner", "aerial.launch.py"),
+        include("ego_planner", "aerial.launch.py",
+                **{name: start[name] for name in ("min_z", "max_z") if name in start}),
         Node(package="heha_simulator", executable="drone_sim.py", name="drone_sim",
              output="screen", parameters=[start]),
         Node(package="map_generator", executable="map_pub", name="map_pub",
@@ -110,7 +116,7 @@ def setup(context):
     environments = os.path.join(get_package_share_directory("heha_environments"), "meshes")
     if not os.path.isdir(os.path.join(environments, environment)):
         raise RuntimeError(f"Environment '{environment}' is missing, "
-                           "run src/environments/download_environments.sh first")
+                           "build heha_environments first")
     poses = os.path.join(
         get_package_share_directory("heha_simulator"), "config", "start_poses.yaml")
     with open(poses) as f:
@@ -121,9 +127,7 @@ def setup(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("robot", default_value="dog", choices=list(ROBOTS)),
-        DeclareLaunchArgument(
-            "environment", default_value="garage",
-            choices=["campus", "forest", "garage", "indoor", "tunnel"]),
+        DeclareLaunchArgument("environment", default_value="building", choices=["building"]),
         DeclareLaunchArgument("rviz", default_value="true", choices=["true", "false"]),
         OpaqueFunction(function=setup),
     ])
