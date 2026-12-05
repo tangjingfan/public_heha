@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kinematic drone: follows /cmd_vel with a short lag and publishes /state_estimation.
+"""Kinematic drone: follows cmd_vel with a short lag and publishes state_estimation.
 
 There are no flight dynamics and no collisions.
 """
@@ -24,8 +24,8 @@ class DroneSim(Node):
         self.velocity = [0.0] * 4  # forward, left, up, yaw rate
         self.command = [0.0] * 4
         self.command_time = self.get_clock().now()
-        self.publisher = self.create_publisher(Odometry, "/state_estimation", 5)
-        self.create_subscription(TwistStamped, "/cmd_vel", self.on_command, 5)
+        self.publisher = self.create_publisher(Odometry, "state_estimation", 5)
+        self.create_subscription(TwistStamped, "cmd_vel", self.on_command, 5)
         self.create_timer(DT, self.step)
 
     def on_command(self, msg):

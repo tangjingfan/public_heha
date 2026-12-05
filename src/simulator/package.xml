@@ -10,10 +10,13 @@
 
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>ego_planner</exec_depend>
+  <exec_depend>gazebo_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>heha_environments</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <exec_depend>joy</exec_depend>
+  <exec_depend>local_planner</exec_depend>
   <exec_depend>local_sensing_node</exec_depend>
   <exec_depend>map_generator</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
@@ -21,8 +24,14 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>scan_planner</exec_depend>
+  <exec_depend>sensor_scan_generation</exec_depend>
+  <exec_depend>terrain_analysis</exec_depend>
+  <exec_depend>terrain_analysis_ext</exec_depend>
+  <exec_depend>tf2_msgs</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>vehicle_simulator</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>visualization_tools</exec_depend>
   <exec_depend>waypoint_rviz_plugin</exec_depend>
 
   <export>

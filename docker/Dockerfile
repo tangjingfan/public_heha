@@ -24,6 +24,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-humble-joy \
         ros-humble-pcl-ros \
         unzip \
+        # heha_planner dependencies
+        ros-humble-octomap \
+        ros-humble-octomap-msgs \
+        ros-humble-octomap-rviz-plugins \
         # Development and graphics debugging tools
         bash-completion \
         build-essential \
@@ -45,15 +49,15 @@ RUN (getent group ${USER_GID} >/dev/null || groupadd -g ${USER_GID} ros) \
     && useradd -m -u ${USER_UID} -g ${USER_GID} -s /bin/bash ros \
     && echo 'ros ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ros \
     && chmod 0440 /etc/sudoers.d/ros \
-    && install -d -o ${USER_UID} -g ${USER_GID} /ws /ws/src
+    && install -d -o ${USER_UID} -g ${USER_GID} /heha_ws /heha_ws/src
 
 # ROS / Gazebo / workspace environment, shared by the entrypoint and .bashrc
 COPY <<'EOF' /etc/ros_env.sh
 source /opt/ros/humble/setup.bash
 # Without this, gzclient crashes because it cannot find its resources
 source /usr/share/gazebo/setup.sh
-if [ -f /ws/install/setup.bash ]; then
-    source /ws/install/setup.bash
+if [ -f /heha_ws/install/setup.bash ]; then
+    source /heha_ws/install/setup.bash
 fi
 EOF
 
@@ -68,6 +72,6 @@ EOF
 RUN echo 'source /etc/ros_env.sh' >> /home/ros/.bashrc
 
 USER ros
-WORKDIR /ws
+WORKDIR /heha_ws
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["bash"]

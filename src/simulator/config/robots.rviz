@@ -1,0 +1,182 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Environment
+      Enabled: true
+      Color Transformer: AxisColor
+      Axis: Z
+      Style: Points
+      Size (Pixels): 1
+      Alpha: 0.4
+      Topic:
+        Value: /map_generator/global_cloud
+        Depth: 1
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Robots
+      Enabled: true
+      Topic:
+        Value: /robots
+    - Class: rviz_common/Group
+      Name: wheel
+      Enabled: true
+      Displays:
+        - Class: rviz_default_plugins/PointCloud2
+          Name: Registered scan
+          Enabled: true
+          Color Transformer: FlatColor
+          Color: 255; 80; 80
+          Style: Points
+          Size (Pixels): 1
+          Alpha: 0.5
+          Topic:
+            Value: /wheel/registered_scan
+        - Class: rviz_default_plugins/PointStamped
+          Name: Waypoint
+          Enabled: true
+          Color: 255; 80; 80
+          Radius: 0.2
+          History Length: 1
+          Topic:
+            Value: /wheel/way_point
+        - Class: rviz_default_plugins/Path
+          Name: Planned path
+          Enabled: true
+          Color: 255; 80; 80
+          Line Style: Billboards
+          Line Width: 0.05
+          Topic:
+            Value: /wheel/planned_path
+    - Class: rviz_common/Group
+      Name: quadruped
+      Enabled: true
+      Displays:
+        - Class: rviz_default_plugins/PointCloud2
+          Name: Registered scan
+          Enabled: true
+          Color Transformer: FlatColor
+          Color: 255; 190; 40
+          Style: Points
+          Size (Pixels): 1
+          Alpha: 0.5
+          Topic:
+            Value: /quadruped/registered_scan
+        - Class: rviz_default_plugins/PointStamped
+          Name: Waypoint
+          Enabled: true
+          Color: 255; 190; 40
+          Radius: 0.2
+          History Length: 1
+          Topic:
+            Value: /quadruped/way_point
+        - Class: rviz_default_plugins/Marker
+          Name: Planned trajectory
+          Enabled: true
+          Topic:
+            Value: /quadruped/optimal_list
+    - Class: rviz_common/Group
+      Name: aerial
+      Enabled: true
+      Displays:
+        - Class: rviz_default_plugins/PointCloud2
+          Name: Registered scan
+          Enabled: true
+          Color Transformer: FlatColor
+          Color: 80; 160; 255
+          Style: Points
+          Size (Pixels): 1
+          Alpha: 0.5
+          Topic:
+            Value: /aerial/registered_scan
+        - Class: rviz_default_plugins/PointStamped
+          Name: Waypoint
+          Enabled: true
+          Color: 80; 160; 255
+          Radius: 0.2
+          History Length: 1
+          Topic:
+            Value: /aerial/way_point
+        - Class: rviz_default_plugins/Marker
+          Name: Planned trajectory
+          Enabled: true
+          Topic:
+            Value: /aerial/optimal_list
+    - Class: rviz_common/Group
+      Name: Planner
+      Enabled: true
+      Displays:
+        - Class: octomap_rviz_plugins/OccupancyGrid
+          Name: OctoMap
+          Enabled: false
+          Topic:
+            Value: /planner/octomap
+            Reliability Policy: Reliable
+            Durability Policy: Transient Local
+        - Class: rviz_default_plugins/PointCloud2
+          Name: Terrain
+          Enabled: true
+          Color Transformer: RGB8
+          Style: Boxes
+          Size (m): 0.1
+          Alpha: 0.5
+          Topic:
+            Value: /planner/terrain
+            Reliability Policy: Reliable
+            Durability Policy: Transient Local
+        - Class: rviz_default_plugins/PointCloud2
+          Name: Frontiers
+          Enabled: true
+          Color Transformer: RGB8
+          Style: Boxes
+          Size (m): 0.2
+          Alpha: 0.8
+          Topic:
+            Value: /planner/frontiers
+            Reliability Policy: Reliable
+            Durability Policy: Transient Local
+        - Class: rviz_default_plugins/MarkerArray
+          Name: Routes
+          Enabled: true
+          Topic:
+            Value: /planner/routes
+            Reliability Policy: Reliable
+            Durability Policy: Transient Local
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: false
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: map
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: waypoint_rviz_plugin/WaypointTool
+      Robot: wheel
+    - Class: waypoint_rviz_plugin/WaypointTool
+      Robot: quadruped
+    - Class: waypoint_rviz_plugin/WaypointTool
+      Robot: aerial
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Current View
+      Target Frame: map
+      Distance: 32
+      Focal Point:
+        X: 10
+        Y: 0
+        Z: 2
+      Pitch: 0.8
+      Yaw: 4.3
+Window Geometry:
+  Height: 1000
+  Width: 1600

@@ -1,0 +1,57 @@
+# Exploration of the three-storey building. Lengths in metres, angles in radians, speeds in m/s.
+planner_node:
+  ros__parameters:
+    robots: [wheel, quadruped, aerial]
+    bounds:  # what has to be explored; there is no roof, so stop below the top of the walls
+      min: [-2.2, -8.2, -0.3]
+      max: [22.2, 8.2, 7.6]
+    resolution: 0.1  # of the OctoMap
+    max_range: 10.0  # of the lidars, for the map
+    solver_time: 0.3
+
+    terrain:
+      radius: 0.5           # of the patches that planes are fitted to
+      stairs_slope: 0.17
+      max_slope: 0.8
+      min_stairs_rise: 0.3
+      max_step: 0.2
+      headroom: 0.5
+    frontiers:
+      min_cells: 8          # of 0.2 m
+      min_unknown: 0.5      # share of unknown cells around the unknown side
+      max_size: 2.5
+      max_number: 40        # that are given to the solver, the closest ones
+
+    wheel:
+      speed: 1.0
+      radius: 0.4
+      sensor_height: 0.71
+      max_step: 0.08
+      blind_radius: 2.8
+      view_range: 4.0       # few rays, so the gaps between them are large further away
+      min_elevation: -0.26
+      max_elevation: 0.26
+    quadruped:
+      stairs: true
+      speed: 0.6
+      radius: 0.35
+      sensor_height: 0.4
+      max_step: 0.2
+      blind_radius: 1.2
+      lidar_pitch: 0.785    # tilted forwards, see simulator.yaml of the quadruped stack
+      min_elevation: -0.1
+      max_elevation: 0.9
+    aerial:
+      aerial: true
+      speed: 1.5
+      radius: 0.4
+      min_z: 3.2            # second floor only, as in start_poses.yaml
+      max_z: 5.6
+      lidar_pitch: 0.785    # same lidar as the quadruped
+      min_elevation: -0.1
+      max_elevation: 0.9
+
+waypoint_converter:
+  ros__parameters:
+    robots: [wheel, quadruped, aerial]
+    reached: 0.7  # this close to a waypoint, the next one is sent
