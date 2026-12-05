@@ -6,11 +6,13 @@
 // waypoint_converter makes waypoints for the navigation stacks out of it.
 
 #include <algorithm>
+#include <numeric>
 #include <chrono>
 #include <cmath>
 #include <deque>
 #include <map>
 #include <mutex>
+#include <nav_msgs/msg/occupancy_grid.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <octomap_msgs/conversions.h>
@@ -24,11 +26,13 @@
 #include "frontiers.hpp"
 #include "map.hpp"
 #include "rch.hpp"
+#include "tsp.hpp"
 #include "roadmap.hpp"
 #include "terrain.hpp"
 
 using nav_msgs::msg::Odometry;
 using nav_msgs::msg::Path;
+using nav_msgs::msg::OccupancyGrid;
 using sensor_msgs::msg::PointCloud2;
 using visualization_msgs::msg::Marker;
 using visualization_msgs::msg::MarkerArray;
@@ -38,6 +42,9 @@ namespace
 
 constexpr float kSameFrontier = 1.0f;  // distance between the centres in two cycles
 constexpr float kReached = 0.5f;
+// From a viewpoint the robot goes on without a stop, see "reached" of the waypoint converter, which
+// has to be lower. But it goes all the way to a viewpoint that is close, or it would hardly move.
+constexpr float kPassed = 0.6f, kArrived = 0.25f;
 constexpr int kStuck = 3;               // failures after which the other robots take over
 constexpr double kStuckPause = 30.0;    // seconds until it may try again
 constexpr double kNewVolume = 30.0;  // m3 of new map that make it worth to try failures again
@@ -46,19 +53,41 @@ constexpr double kNewVolume = 30.0;  // m3 of new map that make it worth to try 
 constexpr float kFar = 1.5f, kNear = 0.7f;
 constexpr float kShare = 0.3f, kSmallShare = 0.1f;  // of a frontier that has to be visible
 constexpr size_t kAttempts = 4;  // of a robot to see a frontier, from different places
+constexpr int kFloors = 3;       // whose occupancy maps are published, as /planner/floor_<n>
+constexpr int kGiveUp = 3;       // failures of all robots at a frontier, after which nobody goes there
 
 struct Goal
 {
   Vec frontier, viewpoint;
-  std::vector<Vec> path;  // of the positions of the lidar
+  std::vector<Vec> path;    // of the positions of the lidar
+  std::vector<Vec> onward;  // from there to the next frontier of the plan
+  bool close = false;       // in the beginning
+  bool arrived = false;
   size_t cells = 0;       // of the frontier in the beginning
   rclcpp::Time progress;  // last time the robot got closer
   float closest = 1e6f;
 };
 
+// Local planning of HEHA (arXiv:2510.04161, Sec. V-B and V-C)
+struct LocalParameters
+{
+  float size = 7.0f;          // side of the square around the robot
+  float height = 1.5f;        // of frontiers above or below the robot, not on another floor
+  double period = 2.5;        // seconds between two plans, unless the goal is gone
+  float alpha = 0.6f;         // weight of the hetero-frontier cost, Eq. (9)
+  float hetero_radius = 2.0f; // r_h: hetero-frontiers that close to a vertex count
+  float hetero_count = 25.0f; // n_0, in frontier cells of 0.1 m
+  int max_frontiers = 12;     // in the TSP, the closest ones
+  int min_frontiers = 1;      // fewer than this nearby: global planning
+};
+
 struct Member
 {
   Robot robot;
+  int priority = 0;             // hetero-frontiers in overlapping local areas go to the higher one
+  bool global = false;          // follows the global plan, nothing left nearby
+  rclcpp::Time planned;         // last local or global plan
+  std::vector<Vec> plan;        // frontiers to visit after the goal, in this order
   std::deque<std::pair<rclcpp::Time, Vec>> poses;
   bool started = false;
   std::optional<Goal> goal;
@@ -125,9 +154,20 @@ public:
     number("terrain.max_step", terrain_.max_step);
     number("terrain.headroom", terrain_.headroom);
     frontier_.min_cells = declare_parameter("frontiers.min_cells", frontier_.min_cells);
-    number("frontiers.min_unknown", frontier_.min_unknown);
+    number("frontiers.min_area", frontier_.min_area);
+    number("frontiers.min_ground", frontier_.min_ground);
+    number("frontiers.min_floor", frontier_.min_floor);
+    frontier_.max_step = terrain_.max_step;
     number("frontiers.max_size", frontier_.max_size);
     max_frontiers_ = declare_parameter("frontiers.max_number", 40);
+    number("local.size", local_.size);
+    number("local.height", local_.height);
+    local_.period = declare_parameter("local.period", local_.period);
+    number("local.alpha", local_.alpha);
+    number("local.hetero_radius", local_.hetero_radius);
+    number("local.hetero_count", local_.hetero_count);
+    local_.max_frontiers = declare_parameter("local.max_frontiers", local_.max_frontiers);
+    local_.min_frontiers = declare_parameter("local.min_frontiers", local_.min_frontiers);
     solver_time_ = declare_parameter("solver_time", 0.3);
     drive_ = declare_parameter("drive", true);
 
@@ -140,6 +180,8 @@ public:
     for (size_t i = 0; i < names.size(); ++i) {
       Member & m = members_[i];
       m.robot = read_robot(names[i]);
+      m.priority = declare_parameter(names[i] + ".priority", 0);
+      m.planned = rclcpp::Time(0, 0, get_clock()->get_clock_type());
       m.odometry = create_subscription<Odometry>(
         "/" + names[i] + "/state_estimation", 50,
         [this, i](Odometry::ConstSharedPtr msg) {on_odometry(members_[i], *msg);}, options);
@@ -152,6 +194,10 @@ public:
     octomap_pub_ = create_publisher<octomap_msgs::msg::Octomap>("/planner/octomap", latched);
     terrain_pub_ = create_publisher<PointCloud2>("/planner/terrain", latched);
     frontiers_pub_ = create_publisher<PointCloud2>("/planner/frontiers", latched);
+    for (int f = 1; f <= kFloors; ++f) {
+      floor_pubs_.push_back(
+        create_publisher<OccupancyGrid>("/planner/floor_" + std::to_string(f), latched));
+    }
     routes_pub_ = create_publisher<MarkerArray>("/planner/routes", latched);
     plan_timer_ = create_wall_timer(
       std::chrono::milliseconds(1000), [this] {plan();}, planning_);
@@ -195,6 +241,12 @@ private:
     m.yaw = std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
     while (m.poses.size() > 400) {
       m.poses.pop_front();
+    }
+    // Checked here, since the robot may be past it when the next cycle begins
+    if (m.goal && (m.goal->viewpoint - m.poses.back().second).norm() <
+      (m.goal->close ? kArrived : kPassed))
+    {
+      m.goal->arrived = true;
     }
   }
 
@@ -256,8 +308,17 @@ private:
     }
     const double map_time = milliseconds();
     const Terrain terrain = analyse_terrain(grid, terrain_);
-    const std::vector<Frontier> frontiers = find_frontiers(grid, frontier_);
+    std::vector<FloorMap> maps;
+    const std::vector<Frontier> frontiers = find_frontiers(grid, terrain, frontier_, &maps);
     const double frontier_time = milliseconds();
+
+    std::vector<char> given_up(frontiers.size());
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      for (size_t k = 0; k < frontiers.size(); ++k) {
+        given_up[k] = is_given_up(frontiers[k].centre);
+      }
+    }
 
     // Reachable places of each robot, and its viewpoints
     const int robots = members_.size();
@@ -282,9 +343,6 @@ private:
         find_candidates(members_[i].robot, roadmaps[i], from_robot[i], yaws[i], kFar);
       const auto near_candidates =
         find_candidates(members_[i].robot, roadmaps[i], from_robot[i], yaws[i], kNear);
-      // The lidar does not look up, so the way up stairs is only seen by going there
-      const auto edges = members_[i].robot.stairs ?
-        find_edges(near_candidates, roadmaps[i], grid, terrain) : std::vector<Candidate>();
 #pragma omp parallel for schedule(dynamic)
       for (size_t k = 0; k < frontiers.size(); ++k) {
         std::vector<Vec> excluded = members_[i].unreachable;
@@ -295,11 +353,11 @@ private:
             ++attempts;
           }
         }
-        // Aerial robots only explore the heights that they can fly at
+        // Aerial robots only explore the ground of the floor that they can fly at
         const Robot & robot = members_[i].robot;
         const float z = frontiers[k].centre.z();
-        if (attempts < kAttempts &&
-          (!robot.aerial || (z > robot.min_z - 0.3f && z < robot.max_z + 0.3f)))
+        if (attempts < kAttempts && !given_up[k] &&
+          (!robot.aerial || (z > robot.min_z - 0.6f && z < robot.max_z)))
         {
           viewpoints[i][k] = find_viewpoint(
             frontiers[k], robot, candidates, from_robot[i], excluded, grid, kShare);
@@ -307,8 +365,9 @@ private:
             viewpoints[i][k] = find_viewpoint(
               frontiers[k], robot, near_candidates, from_robot[i], excluded, grid, kSmallShare);
           }
-          if (viewpoints[i][k] < 0) {
-            viewpoints[i][k] = find_edge(frontiers[k], edges, excluded);
+          // The lidar does not look up, so the way up stairs is only seen by going there
+          if (viewpoints[i][k] < 0 && robot.stairs) {
+            viewpoints[i][k] = find_closest(frontiers[k], robot, near_candidates, excluded);
           }
         }
       }
@@ -331,23 +390,12 @@ private:
       }
     }
 
-    // The nodes of the problem: frontiers that somebody can visit, the closest ones if there are
-    // too many
-    std::vector<std::pair<float, int>> order;
-    for (size_t k = 0; k < frontiers.size(); ++k) {
-      float time = INFINITY;
-      for (int i = 0; i < robots; ++i) {
-        if (viewpoints[i][k] >= 0) {
-          time = std::min(time, from_robot[i].time[viewpoints[i][k]]);
-        }
-      }
-      if (std::isfinite(time) && std::find(goals.begin(), goals.end(), k) == goals.end()) {
-        order.emplace_back(time, k);
-      }
-    }
-    std::sort(order.begin(), order.end());
-    order.resize(std::min<size_t>(order.size(), max_frontiers_));
-    const rch::Plan plan = solve(order, goals, viewpoints, roadmaps, from_robot);
+    std::vector<std::vector<int>> routes(robots);
+    const std::vector<int> kept = goals;
+    const std::vector<char> global = plan_locally(
+      positions, frontiers, viewpoints, roadmaps, from_robot, goals, now, routes);
+    const rch::Plan plan =
+      plan_globally(global, frontiers, viewpoints, roadmaps, from_robot, goals, routes);
 
     const double route_time = milliseconds();
 
@@ -356,14 +404,15 @@ private:
       known += v != Voxel::Unknown;
     }
     const double volume = known * std::pow(grid.resolution, 3);
-    std::vector<std::vector<int>> routes(robots);
+    // The way from the first frontier to the second one
+    std::vector<std::vector<Vec>> onward(robots);
+#pragma omp parallel for
     for (int i = 0; i < robots; ++i) {
-      if (goals[i] >= 0) {
-        routes[i].push_back(goals[i]);
-      }
-      if (plan.found) {
-        for (int node : plan.paths[i]) {
-          routes[i].push_back(order[node].second);
+      if (routes[i].size() > 1) {
+        const int from = viewpoints[i][routes[i][0]], to = viewpoints[i][routes[i][1]];
+        const Roadmap::Tree tree = roadmaps[i].shortest_paths(from);
+        if (to >= 0 && std::isfinite(tree.time[to])) {
+          onward[i] = roadmaps[i].path(tree, to);
         }
       }
     }
@@ -371,7 +420,15 @@ private:
       std::lock_guard<std::mutex> lock(mutex_);
       for (int i = 0; i < robots; ++i) {
         Member & m = members_[i];
-        set_goal(m, routes[i], frontiers, viewpoints[i], roadmaps[i], from_robot[i], now);
+        if (!routes[i].empty() && routes[i][0] != kept[i]) {  // the plan has another goal now
+          m.goal.reset();
+        }
+        set_goal(
+          m, routes[i], frontiers, viewpoints[i], roadmaps[i], from_robot[i], onward[i], now);
+        m.plan.clear();
+        for (size_t k = 1; k < routes[i].size(); ++k) {
+          m.plan.push_back(frontiers[routes[i][k]].centre);
+        }
         send_route(m);
         // Nothing left to do: try the failures again if the map has grown since
         if (routes[i].empty() && volume > m.known + kNewVolume) {
@@ -381,16 +438,17 @@ private:
         }
       }
     }
-    publish(octomap, terrain, frontiers, viewpoints, routes, roadmaps);
+    publish(octomap, terrain, maps, frontiers, viewpoints, routes, roadmaps);
     std::string summary;
     for (int i = 0; i < robots; ++i) {
-      summary += " " + members_[i].robot.name + " " + std::to_string(routes[i].size());
+      summary += " " + members_[i].robot.name + (members_[i].global ? " global " : " local ") +
+        std::to_string(routes[i].size());
     }
     RCLCPP_INFO(
       get_logger(), "known %.0f m3, %zu frontiers (%zu reachable), routes:%s, makespan %.0f s, "
       "bound %.2f, map %.0f ms, frontiers %.0f ms, viewpoints %.0f ms, routes %.0f ms",
       volume, frontiers.size(),
-      order.size() + std::count_if(goals.begin(), goals.end(), [](int g) {return g >= 0;}),
+      reachable(viewpoints, frontiers.size()),
       summary.c_str(), plan.makespan, plan.bound, map_time, frontier_time - map_time,
       viewpoint_time - frontier_time, route_time - viewpoint_time);
   }
@@ -416,6 +474,19 @@ private:
         same = k;
       }
     }
+    // Go on at once. Most of the frontier will be gone in the next map, and what is left has to be
+    // seen from somewhere else.
+    if (drive_ && goal.arrived) {
+      if (same >= 0) {
+        if (frontiers[same].cells.size() >= 0.7 * goal.cells) {
+          m.in_vain.emplace_back(frontiers[same].centre, goal.viewpoint);
+          give_up(m, frontiers[same].centre);
+        }
+        viewpoints[same] = -1;
+      }
+      m.goal.reset();
+      return -1;
+    }
     const Vec viewpoint = goal.viewpoint - Vec(0, 0, m.robot.sensor_height);
     const float left = (viewpoint - position).norm();
     if (left < goal.closest - 0.2f) {
@@ -434,6 +505,7 @@ private:
         m.goal.reset();
         return -1;
       }
+      give_up(m, frontiers[same].centre);
       if (left < kReached) {
         m.in_vain.emplace_back(frontiers[same].centre, goal.viewpoint);
       } else {
@@ -457,10 +529,256 @@ private:
     return same;
   }
 
+  // Frontiers that some robot can visit
+  static size_t reachable(const std::vector<std::vector<int>> & viewpoints, size_t frontiers)
+  {
+    size_t count = 0;
+    for (size_t k = 0; k < frontiers; ++k) {
+      count += std::any_of(viewpoints.begin(), viewpoints.end(), [k](const auto & v) {
+          return v[k] >= 0;
+        });
+    }
+    return count;
+  }
+
+  // Local planning (Sec. V-B): a TSP of the frontiers around each robot, with the hetero-frontier
+  // cost and the priority assignment. Every period, or at once when the goal is gone (Sec. V-C).
+  // Returns the robots that need the global planner.
+  std::vector<char> plan_locally(
+    const std::vector<Vec> & positions, const std::vector<Frontier> & frontiers,
+    const std::vector<std::vector<int>> & viewpoints, const std::vector<Roadmap> & roadmaps,
+    const std::vector<Roadmap::Tree> & from_robot, std::vector<int> & goals,
+    const rclcpp::Time & now, std::vector<std::vector<int>> & routes)
+  {
+    const int robots = members_.size(), count = frontiers.size();
+    // A(q): the robots that can visit a frontier. A hetero-frontier is one that not all can visit.
+    std::vector<std::vector<char>> capable(robots, std::vector<char>(count));
+    std::vector<int> visitors(count);
+#pragma omp parallel for collapse(2)
+    for (int i = 0; i < robots; ++i) {
+      for (int k = 0; k < count; ++k) {
+        capable[i][k] = viewpoints[i][k] >= 0 ||
+          (!from_robot[i].time.empty() && roadmaps[i].nearest(frontiers[k].centre, 0.5f) >= 0);
+      }
+    }
+    int active = 0;  // robots that take part at the moment
+    for (int i = 0; i < robots; ++i) {
+      active += !from_robot[i].time.empty();
+      for (int k = 0; k < count; ++k) {
+        visitors[k] += capable[i][k];
+      }
+    }
+    const auto is_local = [&](int i, int k) {
+        const Vec d = frontiers[k].centre - positions[i];
+        return !from_robot[i].time.empty() && std::abs(d.x()) <= 0.5f * local_.size &&
+               std::abs(d.y()) <= 0.5f * local_.size && std::abs(d.z()) <= local_.height;
+      };
+
+    std::vector<int> by_priority(robots);
+    std::iota(by_priority.begin(), by_priority.end(), 0);
+    std::stable_sort(by_priority.begin(), by_priority.end(), [this](int a, int b) {
+        return members_[a].priority > members_[b].priority;
+      });
+    std::vector<char> global(robots);
+    for (int i : by_priority) {
+      Member & m = members_[i];
+      if (from_robot[i].time.empty()) {
+        continue;
+      }
+      const bool due = goals[i] < 0 || (now - m.planned).seconds() >= local_.period;
+      if (!due) {
+        keep_plan(i, frontiers, viewpoints, goals, routes);
+        global[i] = m.global;
+        continue;
+      }
+      std::vector<int> nearby;
+      for (int k = 0; k < count; ++k) {
+        if (viewpoints[i][k] < 0 || !is_local(i, k)) {
+          continue;
+        }
+        bool taken = false;
+        for (int j = 0; j < robots; ++j) {
+          // Another robot goes there already, or it is a hetero-frontier of both local areas and
+          // the other robot comes first
+          taken |= j != i && (goals[j] == k ||
+            (visitors[k] < active && capable[j][k] && is_local(j, k) &&
+            members_[j].priority > m.priority));
+        }
+        if (!taken) {
+          nearby.push_back(k);
+        }
+      }
+      std::sort(nearby.begin(), nearby.end(), [&](int a, int b) {
+          return from_robot[i].time[viewpoints[i][a]] < from_robot[i].time[viewpoints[i][b]];
+        });
+      if (static_cast<int>(nearby.size()) > local_.max_frontiers) {
+        nearby.resize(local_.max_frontiers);
+      }
+      std::vector<int> order;
+      if (static_cast<int>(nearby.size()) >= local_.min_frontiers) {
+        order = tour(
+          i, nearby, frontiers, viewpoints, roadmaps, from_robot, capable, visitors, active);
+      }
+      const bool was_global = m.global;
+      m.global = order.empty();
+      if (m.global && !was_global) {
+        RCLCPP_INFO(get_logger(), "%s has nothing to explore nearby", m.robot.name.c_str());
+      }
+      if (m.global) {
+        global[i] = true;
+        if (was_global && goals[i] >= 0) {  // keeps going where the global plan sent it
+          keep_plan(i, frontiers, viewpoints, goals, routes);
+          global[i] = false;
+        }
+        continue;
+      }
+      for (int v : order) {
+        routes[i].push_back(nearby[v - 1]);
+      }
+      goals[i] = routes[i][0];
+      m.planned = now;
+    }
+    return global;
+  }
+
+  // The TSP of a robot: vertex 0 is the robot, vertex v the frontier nearby[v - 1]
+  std::vector<int> tour(
+    int i, const std::vector<int> & nearby, const std::vector<Frontier> & frontiers,
+    const std::vector<std::vector<int>> & viewpoints, const std::vector<Roadmap> & roadmaps,
+    const std::vector<Roadmap::Tree> & from_robot, const std::vector<std::vector<char>> & capable,
+    const std::vector<int> & visitors, int active) const
+  {
+    const int n = nearby.size() + 1;
+    std::vector<std::vector<double>> cost(n, std::vector<double>(n, 0.0));
+#pragma omp parallel for
+    for (int u = 1; u < n; ++u) {
+      const Roadmap::Tree tree = roadmaps[i].shortest_paths(viewpoints[i][nearby[u - 1]]);
+      for (int v = 1; v < n; ++v) {
+        cost[u][v] = tree.time[viewpoints[i][nearby[v - 1]]];
+      }
+    }
+    for (int v = 1; v < n; ++v) {
+      const int k = nearby[v - 1];
+      const double c = from_robot[i].time[viewpoints[i][k]];
+      cost[v][0] = c;
+      // Eq. (9): the hetero-frontiers of this robot close to the frontier make it come earlier
+      int hetero = 0;
+      for (size_t h = 0; h < frontiers.size(); ++h) {
+        if (visitors[h] < active && capable[i][h]) {
+          for (const Vec & cell : frontiers[h].cells) {
+            hetero += (cell - frontiers[k].centre).norm() <= local_.hetero_radius;
+          }
+        }
+      }
+      cost[0][v] = std::max(c - local_.alpha * hetero / local_.hetero_count, 0.0);
+    }
+    return tsp::solve(cost);
+  }
+
+  // The rest of the last plan of a robot, as far as its frontiers are still there
+  void keep_plan(
+    int i, const std::vector<Frontier> & frontiers, const std::vector<std::vector<int>> & viewpoints,
+    const std::vector<int> & goals, std::vector<std::vector<int>> & routes) const
+  {
+    if (goals[i] < 0) {
+      return;
+    }
+    routes[i] = {goals[i]};
+    for (const Vec & centre : members_[i].plan) {
+      for (size_t k = 0; k < frontiers.size(); ++k) {
+        const int f = k;
+        const bool used = std::find(goals.begin(), goals.end(), f) != goals.end() ||
+          std::find(routes[i].begin(), routes[i].end(), f) != routes[i].end();
+        if (!used && viewpoints[i][k] >= 0 &&
+          (frontiers[k].centre - centre).norm() < kSameFrontier)
+        {
+          routes[i].push_back(k);
+          break;
+        }
+      }
+    }
+  }
+
+  // Global planning (Sec. IV): the mHPP of the robots without frontiers nearby, solved with RCH, on
+  // the frontiers that no local plan has
+  rch::Plan plan_globally(
+    const std::vector<char> & global, const std::vector<Frontier> & frontiers,
+    const std::vector<std::vector<int>> & viewpoints, const std::vector<Roadmap> & roadmaps,
+    const std::vector<Roadmap::Tree> & from_robot, std::vector<int> & goals,
+    std::vector<std::vector<int>> & routes)
+  {
+    const int robots = members_.size();
+    if (std::none_of(global.begin(), global.end(), [](char g) {return g;})) {
+      return {};
+    }
+    std::vector<char> planned(frontiers.size());
+    for (int i = 0; i < robots; ++i) {
+      for (int k : routes[i]) {
+        planned[k] = true;
+      }
+    }
+    std::vector<std::pair<float, int>> order;
+    for (size_t k = 0; k < frontiers.size(); ++k) {
+      float time = INFINITY;
+      for (int i = 0; i < robots; ++i) {
+        if (global[i] && viewpoints[i][k] >= 0) {
+          time = std::min(time, from_robot[i].time[viewpoints[i][k]]);
+        }
+      }
+      if (std::isfinite(time) && !planned[k]) {
+        order.emplace_back(time, k);
+      }
+    }
+    std::sort(order.begin(), order.end());
+    order.resize(std::min<size_t>(order.size(), max_frontiers_));
+    std::vector<int> starts(robots, -1);  // global robots start from scratch
+    const rch::Plan plan = solve(order, starts, viewpoints, roadmaps, from_robot, global);
+    if (plan.found) {
+      for (int i = 0; i < robots; ++i) {
+        if (!global[i]) {
+          continue;
+        }
+        for (int node : plan.paths[i]) {
+          routes[i].push_back(order[node].second);
+        }
+        if (!routes[i].empty()) {
+          goals[i] = routes[i][0];
+          members_[i].planned = this->now();
+        }
+      }
+    }
+    return plan;
+  }
+
+  // Counts a failure at a frontier. Some cannot be seen by any robot, such as the ground in a narrow
+  // gap behind a table.
+  void give_up(const Member & m, const Vec & frontier)
+  {
+    auto it = std::find_if(failures_.begin(), failures_.end(), [&](const auto & f) {
+        return (f.first - frontier).norm() < kSameFrontier;
+      });
+    if (it == failures_.end()) {
+      failures_.emplace_back(frontier, 0);
+      it = failures_.end() - 1;
+    }
+    if (++it->second == kGiveUp) {
+      RCLCPP_WARN(
+        get_logger(), "Nobody goes to the frontier at (%.1f, %.1f, %.1f) any more, %s was the last "
+        "to fail", frontier.x(), frontier.y(), frontier.z(), m.robot.name.c_str());
+    }
+  }
+
+  bool is_given_up(const Vec & frontier) const
+  {
+    return std::any_of(failures_.begin(), failures_.end(), [&](const auto & f) {
+               return f.second >= kGiveUp && (f.first - frontier).norm() < kSameFrontier;
+             });
+  }
+
   rch::Plan solve(
     const std::vector<std::pair<float, int>> & order, const std::vector<int> & goals,
     const std::vector<std::vector<int>> & viewpoints, const std::vector<Roadmap> & roadmaps,
-    const std::vector<Roadmap::Tree> & from_robot) const
+    const std::vector<Roadmap::Tree> & from_robot, const std::vector<char> & taking_part) const
   {
     const int robots = members_.size(), nodes = order.size();
     rch::Instance in;
@@ -479,7 +797,7 @@ private:
           tree = roadmaps[i].shortest_paths(viewpoints[i][from]);
           before = u < 0 ? from_robot[i].time[viewpoints[i][from]] : 0.0;
         }
-        if (tree.time.empty()) {
+        if (tree.time.empty() || !taking_part[i]) {
           continue;
         }
         auto & costs = u < 0 ? in.start[i] : in.travel[i][u];
@@ -497,7 +815,7 @@ private:
   void set_goal(
     Member & m, const std::vector<int> & route, const std::vector<Frontier> & frontiers,
     const std::vector<int> & viewpoints, const Roadmap & roadmap, const Roadmap::Tree & tree,
-    const rclcpp::Time & now)
+    const std::vector<Vec> & onward, const rclcpp::Time & now)
   {
     if (route.empty()) {
       return;
@@ -513,14 +831,18 @@ private:
     const int node = viewpoints[route[0]];
     goal.frontier = frontiers[route[0]].centre;
     goal.path = roadmap.path(tree, node);
-    for (Vec & p : goal.path) {
-      p.z() += m.robot.sensor_height;
+    goal.onward = onward;
+    for (auto * path : {&goal.path, &goal.onward}) {
+      for (Vec & p : *path) {
+        p.z() += m.robot.sensor_height;
+      }
     }
     if ((goal.path.back() - goal.viewpoint).norm() > 1.0f || is_new) {
       goal.closest = 1e6f;
     }
     goal.viewpoint = goal.path.back();
     if (is_new) {
+      goal.close = (goal.viewpoint - m.poses.back().second).norm() < kFar;
       RCLCPP_INFO(
         get_logger(), "%s goes to (%.1f, %.1f, %.1f) for the frontier at (%.1f, %.1f, %.1f)",
         m.robot.name.c_str(), goal.viewpoint.x(), goal.viewpoint.y(), goal.viewpoint.z(),
@@ -528,14 +850,22 @@ private:
     }
   }
 
-  // The way to the goal, for the waypoint converter. Empty if there is nothing to do.
+  // The way to the goal and on to the next one, for the waypoint converter. Empty if there is nothing
+  // to do.
   void send_route(const Member & m)
   {
     Path msg;
     msg.header.frame_id = "map";
     msg.header.stamp = now();
     if (m.goal) {
-      for (const Vec & p : m.goal->path) {
+      const Goal & goal = *m.goal;
+      std::vector<Vec> points = goal.path;
+      if (goal.arrived && !goal.onward.empty()) {  // while this was planned
+        points = goal.onward;
+      } else if (!goal.close && !goal.onward.empty()) {
+        points.insert(points.end(), goal.onward.begin() + 1, goal.onward.end());
+      }
+      for (const Vec & p : points) {
         geometry_msgs::msg::PoseStamped pose;
         pose.header = msg.header;
         pose.pose.position.x = p.x();
@@ -550,7 +880,8 @@ private:
 
   void publish(
     octomap_msgs::msg::Octomap & octomap, const Terrain & terrain,
-    const std::vector<Frontier> & frontiers, const std::vector<std::vector<int>> & viewpoints,
+    const std::vector<FloorMap> & maps, const std::vector<Frontier> & frontiers,
+    const std::vector<std::vector<int>> & viewpoints,
     const std::vector<std::vector<int>> & routes, const std::vector<Roadmap> & roadmaps)
   {
     if (!octomap.data.empty()) {
@@ -567,6 +898,24 @@ private:
       }
     }
     terrain_pub_->publish(coloured_cloud(points));
+    // Maps of the floors, from the lowest one; the floors above are cleared
+    for (size_t f = 0; f < floor_pubs_.size(); ++f) {
+      OccupancyGrid grid;
+      grid.header.frame_id = "map";
+      grid.header.stamp = now();
+      if (f < maps.size()) {
+        const FloorMap & map = maps[f];
+        grid.info.resolution = map.resolution;
+        grid.info.width = map.size_x;
+        grid.info.height = map.size_y;
+        grid.info.origin.position.x = map.origin.x();
+        grid.info.origin.position.y = map.origin.y();
+        grid.info.origin.position.z = map.height;
+        grid.info.origin.orientation.w = 1.0;
+        grid.data = map.cells;
+      }
+      floor_pubs_[f]->publish(grid);
+    }
 
     // Frontiers have the colour of their robot, or are grey if nobody can visit them
     std::vector<Colour> colours(frontiers.size(), {0.5f, 0.5f, 0.5f});
@@ -618,12 +967,15 @@ private:
   std::vector<Member> members_;
   TerrainParameters terrain_;
   FrontierParameters frontier_;
+  LocalParameters local_;
+  std::vector<std::pair<Vec, int>> failures_;  // frontiers, and how often robots failed there
   int max_frontiers_;
   double solver_time_;
   bool drive_;
   rclcpp::CallbackGroup::SharedPtr sensors_, planning_;
   rclcpp::Publisher<octomap_msgs::msg::Octomap>::SharedPtr octomap_pub_;
   rclcpp::Publisher<PointCloud2>::SharedPtr terrain_pub_, frontiers_pub_;
+  std::vector<rclcpp::Publisher<OccupancyGrid>::SharedPtr> floor_pubs_;
   rclcpp::Publisher<MarkerArray>::SharedPtr routes_pub_;
   rclcpp::TimerBase::SharedPtr plan_timer_;
 };

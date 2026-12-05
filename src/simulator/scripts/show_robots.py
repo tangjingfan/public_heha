@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Show all robots: as markers on /robots for RViz, and quadruped and aerial in Gazebo.
+"""Show quadruped and aerial in Gazebo, and the planned path of wheel in RViz.
 
 Only wheel is simulated in Gazebo. The models of the others follow their /<robot>/state_estimation
 and have no collision shapes, so the lidar of wheel does not see them.
@@ -11,7 +11,6 @@ import rclpy
 from gazebo_msgs.srv import SetEntityState, SpawnEntity
 from nav_msgs.msg import Odometry, Path
 from rclpy.node import Node
-from visualization_msgs.msg import Marker, MarkerArray
 
 # Colour, and boxes (size, centre) relative to the pose of the robot
 SHAPES = {
@@ -46,8 +45,6 @@ class ShowRobots(Node):
             self.create_subscription(
                 Odometry, f"/{robot}/state_estimation",
                 lambda msg, robot=robot: self.poses.__setitem__(robot, msg.pose.pose), 5)
-        self.markers = self.create_publisher(MarkerArray, "/robots", 5)
-        self.create_timer(0.05, self.show_in_rviz)
         if "wheel" in robots:  # otherwise Gazebo is not running
             # the planned path is in the vehicle frame, which has the prefix wheel/ in /tf
             self.path = self.create_publisher(Path, "/wheel/planned_path", 5)
@@ -59,38 +56,6 @@ class ShowRobots(Node):
     def on_path(self, msg):
         msg.header.frame_id = "wheel/vehicle"
         self.path.publish(msg)
-
-    def marker(self, robot, number, kind, pose):
-        marker = Marker(type=kind, ns=robot, id=number)
-        marker.header.frame_id = "map"
-        marker.pose.position.x = pose.position.x
-        marker.pose.position.y = pose.position.y
-        marker.pose.position.z = pose.position.z
-        marker.pose.orientation = pose.orientation
-        marker.color.r, marker.color.g, marker.color.b = SHAPES[robot][0]
-        marker.color.a = 1.0
-        return marker
-
-    def show_in_rviz(self):
-        array = MarkerArray()
-        for robot, pose in self.poses.items():
-            for i, (size, centre) in enumerate(SHAPES[robot][1]):
-                marker = self.marker(robot, i, Marker.CUBE, pose)
-                q = pose.orientation  # rotate the centre of the box: v + 2 q x (q x v + w v)
-                x, y, z = map(float, centre)
-                a = (q.y * z - q.z * y + q.w * x, q.z * x - q.x * z + q.w * y,
-                     q.x * y - q.y * x + q.w * z)
-                marker.pose.position.x += x + 2.0 * (q.y * a[2] - q.z * a[1])
-                marker.pose.position.y += y + 2.0 * (q.z * a[0] - q.x * a[2])
-                marker.pose.position.z += z + 2.0 * (q.x * a[1] - q.y * a[0])
-                marker.scale.x, marker.scale.y, marker.scale.z = map(float, size)
-                array.markers.append(marker)
-            label = self.marker(robot, 100, Marker.TEXT_VIEW_FACING, pose)
-            label.pose.position.z += 0.6
-            label.scale.z = 0.4
-            label.text = robot
-            array.markers.append(label)
-        self.markers.publish(array)
 
     def call(self, robot, client, request, timeout):
         self.pending[robot] = (client, client.call_async(request), time.monotonic() + timeout)

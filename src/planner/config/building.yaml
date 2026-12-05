@@ -17,12 +17,24 @@ planner_node:
       max_step: 0.2
       headroom: 0.5
     frontiers:
-      min_cells: 8          # of 0.2 m
-      min_unknown: 0.5      # share of unknown cells around the unknown side
+      min_cells: 4          # of 0.1 m
+      min_area: 0.6         # m2 of unknown space behind a frontier, or it is only a hole in the map
+      min_ground: 5.0       # m2 of connected known ground, or it is only a table
+      min_floor: 10.0       # m2 of flat ground at the same height for a floor, more than a landing
       max_size: 2.5
-      max_number: 40        # that are given to the solver, the closest ones
+      max_number: 40        # that are given to the global solver, the closest ones
+    local:                  # local planning of HEHA, Sec. V-B and V-C of arXiv:2510.04161
+      size: 7.0             # L, side of the square around each robot
+      height: 1.5           # frontiers further above or below are on another floor
+      period: 2.5           # s between two local plans, earlier when the goal is gone
+      alpha: 0.6            # weight of the hetero-frontier cost, Eq. (9)
+      hetero_radius: 2.0    # r_h
+      hetero_count: 25.0    # n_0, in frontier cells of 0.1 m
+      max_frontiers: 12     # in the TSP, the closest ones
+      min_frontiers: 1      # fewer nearby: global planning with RCH
 
     wheel:
+      priority: 1           # drones before legged before wheeled robots, Sec. V-B
       speed: 1.0
       radius: 0.4
       sensor_height: 0.71
@@ -32,6 +44,7 @@ planner_node:
       min_elevation: -0.26
       max_elevation: 0.26
     quadruped:
+      priority: 2           # drones before legged before wheeled robots, Sec. V-B
       stairs: true
       speed: 0.6
       radius: 0.35
@@ -42,6 +55,7 @@ planner_node:
       min_elevation: -0.1
       max_elevation: 0.9
     aerial:
+      priority: 3           # drones before legged before wheeled robots, Sec. V-B
       aerial: true
       speed: 1.5
       radius: 0.4
@@ -54,4 +68,4 @@ planner_node:
 waypoint_converter:
   ros__parameters:
     robots: [wheel, quadruped, aerial]
-    reached: 0.7  # this close to a waypoint, the next one is sent
+    reached: 0.5  # this close to a waypoint, the next one is sent (less than kPassed of the planner)

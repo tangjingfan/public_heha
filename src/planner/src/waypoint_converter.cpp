@@ -28,7 +28,7 @@ class WaypointConverter : public rclcpp::Node
 {
 public:
   WaypointConverter()
-  : Node("waypoint_converter"), reached_(declare_parameter("reached", 0.7))
+  : Node("waypoint_converter"), reached_(declare_parameter("reached", 0.5))
   {
     const auto names = declare_parameter("robots", std::vector<std::string>{});
     robots_.resize(names.size());
@@ -72,6 +72,10 @@ private:
     double closest = INFINITY, length = 0.0;
     for (size_t i = 0; i + 1 < r.route.size() && length < kMoved; ++i) {
       const Vec d = r.route[i + 1] - r.route[i];
+      // The way back from a viewpoint is as close as the way there
+      if (i > 0 && d.dot(r.route[i] - r.route[i - 1]) < 0.0) {
+        break;
+      }
       const double t = std::clamp(
         (r.position - r.route[i]).dot(d) / std::max(d.squaredNorm(), 1e-6), 0.0, 1.0);
       const double distance = (r.route[i] + t * d - r.position).norm();

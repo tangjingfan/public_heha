@@ -8,7 +8,7 @@ Visualization Manager:
   Displays:
     - Class: rviz_default_plugins/PointCloud2
       Name: Environment
-      Enabled: true
+      Enabled: false
       Color Transformer: AxisColor
       Axis: Z
       Style: Points
@@ -19,18 +19,29 @@ Visualization Manager:
         Depth: 1
         Durability Policy: Transient Local
         Reliability Policy: Reliable
-    - Class: rviz_default_plugins/MarkerArray
-      Name: Robots
-      Enabled: true
-      Topic:
-        Value: /robots
     - Class: rviz_common/Group
       Name: wheel
       Enabled: true
       Displays:
+        - Class: rviz_default_plugins/Odometry
+          Name: Odometry
+          Enabled: true
+          Keep: 1
+          Shape:
+            Value: Arrow
+            Color: 255; 80; 80
+            Alpha: 1
+            Shaft Length: 0.6
+            Shaft Radius: 0.08
+            Head Length: 0.3
+            Head Radius: 0.16
+          Covariance:
+            Value: false
+          Topic:
+            Value: /wheel/state_estimation
         - Class: rviz_default_plugins/PointCloud2
           Name: Registered scan
-          Enabled: true
+          Enabled: false
           Color Transformer: FlatColor
           Color: 255; 80; 80
           Style: Points
@@ -58,9 +69,25 @@ Visualization Manager:
       Name: quadruped
       Enabled: true
       Displays:
+        - Class: rviz_default_plugins/Odometry
+          Name: Odometry
+          Enabled: true
+          Keep: 1
+          Shape:
+            Value: Arrow
+            Color: 255; 190; 40
+            Alpha: 1
+            Shaft Length: 0.6
+            Shaft Radius: 0.08
+            Head Length: 0.3
+            Head Radius: 0.16
+          Covariance:
+            Value: false
+          Topic:
+            Value: /quadruped/state_estimation
         - Class: rviz_default_plugins/PointCloud2
           Name: Registered scan
-          Enabled: true
+          Enabled: false
           Color Transformer: FlatColor
           Color: 255; 190; 40
           Style: Points
@@ -85,9 +112,25 @@ Visualization Manager:
       Name: aerial
       Enabled: true
       Displays:
+        - Class: rviz_default_plugins/Odometry
+          Name: Odometry
+          Enabled: true
+          Keep: 1
+          Shape:
+            Value: Arrow
+            Color: 80; 160; 255
+            Alpha: 1
+            Shaft Length: 0.6
+            Shaft Radius: 0.08
+            Head Length: 0.3
+            Head Radius: 0.16
+          Covariance:
+            Value: false
+          Topic:
+            Value: /aerial/state_estimation
         - Class: rviz_default_plugins/PointCloud2
           Name: Registered scan
-          Enabled: true
+          Enabled: false
           Color Transformer: FlatColor
           Color: 80; 160; 255
           Style: Points
@@ -121,13 +164,43 @@ Visualization Manager:
             Durability Policy: Transient Local
         - Class: rviz_default_plugins/PointCloud2
           Name: Terrain
-          Enabled: true
+          Enabled: false
           Color Transformer: RGB8
           Style: Boxes
           Size (m): 0.1
           Alpha: 0.5
           Topic:
             Value: /planner/terrain
+            Reliability Policy: Reliable
+            Durability Policy: Transient Local
+        - Class: rviz_default_plugins/Map
+          Name: Floor 1
+          Enabled: true
+          Color Scheme: map
+          Alpha: 0.5
+          Draw Behind: false
+          Topic:
+            Value: /planner/floor_1
+            Reliability Policy: Reliable
+            Durability Policy: Transient Local
+        - Class: rviz_default_plugins/Map
+          Name: Floor 2
+          Enabled: true
+          Color Scheme: map
+          Alpha: 0.5
+          Draw Behind: false
+          Topic:
+            Value: /planner/floor_2
+            Reliability Policy: Reliable
+            Durability Policy: Transient Local
+        - Class: rviz_default_plugins/Map
+          Name: Floor 3
+          Enabled: true
+          Color Scheme: map
+          Alpha: 0.5
+          Draw Behind: false
+          Topic:
+            Value: /planner/floor_3
             Reliability Policy: Reliable
             Durability Policy: Transient Local
         - Class: rviz_default_plugins/PointCloud2

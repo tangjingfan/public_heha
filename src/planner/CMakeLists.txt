@@ -15,7 +15,8 @@ foreach(dependency ${DEPENDENCIES})
 endforeach()
 
 add_executable(planner_node
-  src/frontiers.cpp src/map.cpp src/planner_node.cpp src/rch.cpp src/roadmap.cpp src/terrain.cpp)
+  src/frontiers.cpp src/map.cpp src/planner_node.cpp src/rch.cpp src/roadmap.cpp src/terrain.cpp
+  src/tsp.cpp)
 target_compile_features(planner_node PUBLIC cxx_std_17)
 target_compile_options(planner_node PRIVATE -Wall -Wextra)
 target_include_directories(planner_node PRIVATE include ${OCTOMAP_INCLUDE_DIRS})

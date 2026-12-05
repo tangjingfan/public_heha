@@ -2,7 +2,7 @@
 
 ros2 launch heha_simulator simulator.launch.py                        # all three together
 ros2 launch heha_simulator simulator.launch.py robot:=quadruped       # only one of them
-ros2 launch heha_simulator simulator.launch.py gazebo_gui:=true       # also open the Gazebo window
+ros2 launch heha_simulator simulator.launch.py gazebo_gui:=false      # without the Gazebo window
 
 The robots are wheel, quadruped and aerial. The building has three floors: wheel stays on the first,
 aerial on the second, and quadruped takes the stairs.
@@ -159,6 +159,6 @@ def generate_launch_description():
         DeclareLaunchArgument("robot", default_value="all", choices=["all", "wheel", "quadruped", "aerial"]),
         DeclareLaunchArgument("environment", default_value="building", choices=["building"]),
         DeclareLaunchArgument("rviz", default_value="true", choices=["true", "false"]),
-        DeclareLaunchArgument("gazebo_gui", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument("gazebo_gui", default_value="true", choices=["true", "false"]),
         OpaqueFunction(function=setup),
     ])
